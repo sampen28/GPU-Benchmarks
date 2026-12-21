@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maze BFS Benchmark</title>
+<style>
+  :root {
+    --bg: #0B0D10; --panel: #12161B; --card: #0E1216; --line: #222A33; --line2: #2F3A46;
+    --text: #E8EDF2; --muted: #A8B3BE; --sub: #C3CCD5;
+    --primary: #2563EB; --primary-hi: #3B82F6; --accent: #FFC857; --accent-soft: #FFD98A;
+    --danger: #F87171; --danger-text: #FCA5A5; --ok: #4ADE80; --cpu: #F59E0B;
+    --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: Inter, "Segoe UI", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .45; }
+  :focus-visible { outline: 2px solid var(--primary-hi); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  #app { display: flex; flex-wrap: wrap; height: 100%; }
+  #stage { position: relative; flex: 999 1 560px; min-width: 0; height: 100%; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  canvas.drag { cursor: grabbing; }
+  .float { position: absolute; background: rgba(12,15,19,.88); border: 1px solid var(--line); border-radius: 12px; }
+  .brand { top: 16px; left: 16px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-weight: 700; font-size: 15px; pointer-events: none; }
+  .zoom { left: 16px; bottom: 16px; display: flex; gap: 8px; background: none; border: none; }
+  .zoom button { height: 44px; min-width: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(12,15,19,.88); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; }
+  .toast { top: 16px; right: 16px; max-width: 60%; padding: 10px 14px; font-size: 13px; color: var(--sub); pointer-events: none; }
+
+  #panel { flex: 1 1 420px; max-width: 460px; height: 100%; overflow-y: auto; padding: 24px; background: var(--panel);
+    border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 22px; }
+  @media (max-width: 1000px) {
+    #app { height: auto; }
+    #stage { height: 62vh; }
+    #panel { max-width: none; height: auto; border-left: none; border-top: 1px solid var(--line); }
+  }
+  .pane { display: flex; flex-direction: column; gap: 22px; }
+  .spacer { flex: 1; }
+  .label { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .note.warn { color: var(--accent-soft); }
+  .chip { padding: 5px 10px; border-radius: 999px; background: #1E252E; font-size: 13px; color: var(--sub); white-space: nowrap; }
+  .gpuchip { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--card);
+    border: 1px solid var(--line); font-size: 13px; color: var(--sub); word-break: break-all; }
+  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.ng { background: var(--danger); } .dot.run { background: var(--accent); }
+  .card { padding: 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  .presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .preset { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px 14px;
+    min-height: 84px; border-radius: 12px; background: var(--card); border: 2px solid var(--line); }
+  .preset[aria-pressed="true"] { background: rgba(37,99,235,.16); border-color: var(--primary-hi); }
+  .preset b { font-size: 15px; }
+  .preset span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .preset .mono { color: var(--sub); }
+  .seg { display: flex; padding: 4px; gap: 2px; border-radius: 10px; background: #0B0E12; border: 1px solid var(--line); }
+  .seg button { flex: 1; min-height: 40px; padding: 0 10px; border: none; border-radius: 8px; background: transparent;
+    color: var(--muted); font-size: 14px; font-weight: 600; }
+  .seg button[aria-pressed="true"] { background: #2B3542; color: #fff; }
+  details summary { cursor: pointer; font-size: 13px; color: #9CC2FF; padding: 4px 0; }
+  details[open] summary { margin-bottom: 10px; }
+  input[type=number] { width: 100%; height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: #0B0E12; }
+
+  .btn { height: 48px; border-radius: 12px; border: 1px solid var(--line2); background: #161B22; font-size: 15px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; }
+  .btn.primary { border: none; background: var(--primary); color: #fff; font-weight: 700; }
+  .btn.primary:hover:not(:disabled) { background: #1D4FD8; }
+  .btn.big { height: 56px; font-size: 17px; }
+  .btn.danger { background: transparent; border-color: var(--danger); color: var(--danger-text); }
+  .btn.ghost { background: transparent; font-weight: 500; font-size: 14px; height: 46px; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .state { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .bigtime { font-family: var(--mono); font-size: 60px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .bigtime small { font-size: 24px; color: var(--muted); font-weight: 500; }
+  .bar { height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 999px; background: var(--accent); width: 0; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--muted); }
+  .kv b { font-family: var(--mono); color: var(--text); font-weight: 700; }
+  .summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 14px; }
+  .summary span { padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+  .goal { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--accent); font-weight: 600; }
+
+  .cmp { display: flex; flex-direction: column; gap: 12px; }
+  .cmp .bar > div.gpu { background: var(--primary-hi); min-width: 8px; }
+  .cmp .bar > div.cpu { background: var(--cpu); min-width: 8px; }
+  .hist { width: 100%; font-size: 13px; border-collapse: separate; border-spacing: 0; overflow: clip;
+    border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+  .hist th, .hist td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+  .hist th { color: var(--muted); font-weight: 500; }
+  .hist tbody tr:last-child td { border-bottom: none; }
+  .hist .t { text-align: right; font-family: var(--mono); white-space: nowrap; }
+  .hist .best { color: var(--accent-soft); font-weight: 700; }
+  .linkbtn { background: none; border: none; padding: 6px 0; color: #9CC2FF; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="stage" aria-label="迷路の表示">
+    <canvas id="cv"></canvas>
+    <div class="float brand">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFC857" stroke-width="2" aria-hidden="true"><path d="M3 3h18v18H3zM3 9h12M9 15h12M9 9v6"/></svg>
+      迷路 BFS ベンチマーク
+    </div>
+    <div class="float zoom">
+      <button id="zIn" aria-label="拡大"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="zOut" aria-label="縮小"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button id="fit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>全体表示</button>
+    </div>
+    <div id="toast" class="float toast" hidden></div>
+  </section>
+
+  <aside id="panel">
+    <!-- 開始前 -->
+    <div id="pIdle" class="pane">
+      <div class="gpuchip"><span id="gpuDot" class="dot"></span><span id="gpuName">GPU を確認中…</span></div>
+      <div>
+        <div class="label">迷路の大きさ</div>
+        <div id="presets" class="presets"></div>
+      </div>
+      <div>
+        <div class="label">実行デバイス</div>
+        <div id="segMode" class="seg"></div>
+        <div id="modeNote" class="note" style="margin-top: 8px"></div>
+      </div>
+      <div>
+        <div class="label">計測回数</div>
+        <div id="segRep" class="seg"></div>
+      </div>
+      <details>
+        <summary>詳細設定</summary>
+        <label class="label" for="seed" style="display: block">シード</label>
+        <input id="seed" type="number" value="1" min="0" step="1">
+        <div class="note" style="margin-top: 6px">同じシードなら、どのPCでも同じ迷路を解きます。</div>
+      </details>
+      <button id="start" class="btn primary big" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>
+        計測を開始
+      </button>
+      <div id="status" class="note" role="status"></div>
+    </div>
+
+    <!-- 計測中 -->
+    <div id="pRun" class="pane" hidden>
+      <div class="head">
+        <span class="state"><span class="dot run"></span><span id="rState">計測中</span></span>
+        <span id="rRound" class="chip">1 / 1 回目</span>
+      </div>
+      <div>
+        <div class="label" style="margin-bottom: 2px">経過時間</div>
+        <div class="bigtime"><span id="rTime">0.00</span><small> 秒</small></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div class="kv"><span>ゴールまで</span><b id="rPct">0%</b></div>
+        <div class="bar"><div id="rBar"></div></div>
+        <div id="rSteps" class="note mono">0 / 0 ステップ</div>
+      </div>
+      <div class="card" style="display: flex; flex-direction: column; gap: 10px">
+        <div class="kv"><span>ステップ/秒</span><b id="rRate" style="font-size: 22px">-</b></div>
+        <svg viewBox="0 0 320 60" width="100%" height="60" preserveAspectRatio="none" role="img" aria-label="ステップ/秒の推移">
+          <polyline id="spark" fill="none" stroke="#3B82F6" stroke-width="2" vector-effect="non-scaling-stroke" points=""/>
+        </svg>
+        <div class="kv"><span>ステップ/フレーム <b id="rSpf">-</b></span><span>FPS <b id="rFps">-</b></span></div>
+      </div>
+      <div>
+        <div class="label">設定（計測中は変更できません）</div>
+        <div id="rSummary" class="summary"></div>
+      </div>
+      <div class="spacer"></div>
+      <button id="abort" class="btn danger">中止（Esc）</button>
+    </div>
+
+    <!-- 結果 -->
+    <div id="pResult" class="pane" hidden>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span class="goal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span id="resHead">ゴール到達</span></span>
+        <div class="bigtime"><span id="resTime">0.00</span><small> 秒</small></div>
+        <div id="resSub" class="note" style="font-size: 13px"></div>
+        <div id="resDev" class="note" style="font-size: 13px"></div>
+      </div>
+      <div class="row">
+        <button id="copy" class="btn primary" style="flex: 1.4">結果をコピー</button>
+        <button id="again" class="btn">もう一度</button>
+      </div>
+      <div id="cmp" class="card cmp"></div>
+      <button id="back" class="btn ghost">設定を変えて計測する</button>
+    </div>
+
+    <!-- このPCの記録（計測中以外に表示） -->
+    <div id="histBlock" style="display: flex; flex-direction: column; gap: 10px">
+      <div class="head">
+        <span style="font-size: 14px; font-weight: 600">このPCの記録</span>
+        <span style="display: flex; gap: 14px">
+          <button id="histCopy" class="linkbtn">すべてコピー</button>
+          <button id="histClear" class="linkbtn">消去</button>
+        </span>
+      </div>
+      <table class="hist">
+        <thead><tr>
+          <th scope="col" style="width: 24%">日時</th>
+          <th scope="col" style="width: 36%">デバイス</th>
+          <th scope="col" style="width: 16%">迷路</th>
+          <th scope="col" style="width: 24%; text-align: right">時間</th>
+        </tr></thead>
+        <tbody id="histBody"></tbody>
+      </table>
+    </div>
+  </aside>
+</div>
+
+<script>
+'use strict';
+
+// ===== 迷路とBFSの純粋ロジック（WebGPUに依存しない） =====
+/*PURE-BEGIN*/
+const WALL = 0xFFFFFFFF;  // 壁
+const UNV  = 0xFFFFFFFE;  // 未到達の通路
+// それ以外の値 = スタートからの距離（ステップ数）
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// N×N セルの完全迷路を Kruskal 法で生成。
+// ピクセルグリッド（G = 2N+1）に展開し、壁も1マスとして持つ。BFSは4近傍で1ステップ=1マス。
+function generateMaze(N, seed) {
+  const G = 2 * N + 1;
+  const grid = new Uint32Array(G * G).fill(WALL);
+  const cells = N * N;
+  for (let y = 0; y < N; y++) {
+    const row = (2 * y + 1) * G;
+    for (let x = 0; x < N; x++) grid[row + 2 * x + 1] = UNV;
+  }
+  // 辺 e = cell*2 + dir（dir 0: 右, 1: 下）
+  const E = new Uint32Array(2 * N * (N - 1));
+  let k = 0;
+  for (let c = 0; c < cells; c++) {
+    if (c % N < N - 1) E[k++] = c * 2;
+    if (c < cells - N) E[k++] = c * 2 + 1;
+  }
+  const rnd = mulberry32(seed >>> 0);
+  for (let i = k - 1; i > 0; i--) {
+    const j = (rnd() * (i + 1)) | 0;
+    const t = E[i]; E[i] = E[j]; E[j] = t;
+  }
+  const parent = new Int32Array(cells);
+  for (let i = 0; i < cells; i++) parent[i] = i;
+  const find = (a) => {
+    while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; }
+    return a;
+  };
+  let joined = 0;
+  for (let i = 0; i < k && joined < cells - 1; i++) {
+    const e = E[i], c = e >>> 1, down = e & 1;
+    const ra = find(c), rb = find(down ? c + N : c + 1);
+    if (ra === rb) continue;
+    parent[ra] = rb; joined++;
+    const x = c % N, y = (c / N) | 0;
+    grid[(2 * y + 1 + down) * G + 2 * x + 1 + (1 - down)] = UNV;
+  }
+  const start = G + 1;
+  const goal = (G - 2) * G + (G - 2);
+  grid[start] = 0;
+  return { N, G, grid, start, goal };
+}
+
+// GPUカーネルと同じアルゴリズム：全マスを走査し、隣に dist==s があれば s+1 にする。
+// 更新したインデックスの最小・最大を返す（更新なしなら hi = -1）。
+function cpuStep(a, G, s) {
+  let lo = -1, hi = -1;
+  const end = G * (G - 1) - 1;
+  for (let i = G + 1; i < end; i++) {
+    if (a[i] === UNV && (a[i - 1] === s || a[i + 1] === s || a[i - G] === s || a[i + G] === s)) {
+      a[i] = s + 1;
+      if (lo < 0) lo = i;
+      hi = i;
+    }
+  }
+  return [lo, hi];
+}
+
+// ゴールから dist が1ずつ減る方向へたどり、スタート→ゴールの点列（ピクセル中心座標）を返す。
+function tracePath(a, G, start, goal) {
+  let i = goal, d = a[goal];
+  if (d >= UNV) throw new Error('goal not reached');
+  const out = new Float32Array((d + 1) * 2);
+  for (let k = d; ; k--) {
+    out[2 * k] = (i % G) + 0.5;
+    out[2 * k + 1] = Math.floor(i / G) + 0.5;
+    if (d === 0) break;
+    const nd = d - 1;
+    if (a[i - 1] === nd) i -= 1;
+    else if (a[i + 1] === nd) i += 1;
+    else if (a[i - G] === nd) i -= G;
+    else if (a[i + G] === nd) i += G;
+    else throw new Error('path broken at ' + i);
+    d = nd;
+  }
+  if (i !== start) throw new Error('path does not end at start');
+  return out;
+}
+
+// スタートからゴールまでの最短距離（進み具合の表示用）。キュー型BFSでゴールに着いたら打ち切る。
+function goalDistance(m) {
+  const { G, grid, start, goal } = m;
+  const seen = new Uint8Array(G * G);
+  let cur = new Int32Array(1024), nxt = new Int32Array(1024), n = 1, d = 0;
+  cur[0] = start; seen[start] = 1;
+  while (n > 0) {
+    let k = 0;
+    for (let j = 0; j < n; j++) {
+      const i = cur[j];
+      if (i === goal) return d;
+      for (let q = 0; q < 4; q++) {
+        const nb = q === 0 ? i - 1 : q === 1 ? i + 1 : q === 2 ? i - G : i + G;
+        if (seen[nb] || grid[nb] === WALL) continue;
+        seen[nb] = 1;
+        if (k === nxt.length) { const t = new Int32Array(k * 2); t.set(nxt); nxt = t; }
+        nxt[k++] = nb;
+      }
+    }
+    const t = cur; cur = nxt; nxt = t; n = k; d++;
+    if (nxt.length < cur.length) nxt = new Int32Array(cur.length);
+  }
+  return -1;
+}
+
+// ---- CPU マルチスレッド版（Web Worker + SharedArrayBuffer） ----
+// ctrl（Int32Array）の各スロット
+const C_GO = 0, C_STEP = 1, C_CNT = 2, C_GEN = 3, C_FOUND = 4, C_LO = 5, C_HI = 6, C_LEN = 8;
+
+// 各ワーカーが行の帯を担当し、1ステップごとにバリアで全員がそろってから次へ進む。
+// アルゴリズムは cpuStep / GPU カーネルと同じ全マス走査。
+const WORKER_SRC = `
+'use strict';
+const UNV = 0xFFFFFFFE;
+const C_GO = ${C_GO}, C_STEP = ${C_STEP}, C_CNT = ${C_CNT}, C_GEN = ${C_GEN}, C_FOUND = ${C_FOUND}, C_LO = ${C_LO}, C_HI = ${C_HI};
+// Atomics には min/max がないので compareExchange で実装
+function atomicMin(c, k, v) {
+  let cur = Atomics.load(c, k);
+  while (v < cur) { const prev = Atomics.compareExchange(c, k, cur, v); if (prev === cur) return; cur = prev; }
+}
+function atomicMax(c, k, v) {
+  let cur = Atomics.load(c, k);
+  while (v > cur) { const prev = Atomics.compareExchange(c, k, cur, v); if (prev === cur) return; cur = prev; }
+}
+onmessage = (e) => {
+  const { gridSab, ctrlSab, G, W, w, goal } = e.data;
+  const a = new Uint32Array(gridSab), c = new Int32Array(ctrlSab);
+  const rows = G - 2;
+  const i0 = (1 + Math.floor(rows * w / W)) * G;
+  const i1 = (1 + Math.floor(rows * (w + 1) / W)) * G;
+  const ownsGoal = goal >= i0 && goal < i1;
+  const barrier = () => {
+    const gen = Atomics.load(c, C_GEN);
+    if (Atomics.add(c, C_CNT, 1) === W - 1) {
+      Atomics.store(c, C_CNT, 0);
+      Atomics.add(c, C_GEN, 1);
+      Atomics.notify(c, C_GEN);
+    } else {
+      while (Atomics.load(c, C_GEN) === gen) Atomics.wait(c, C_GEN, gen);
+    }
+  };
+  postMessage({ type: 'ready' });
+  Atomics.wait(c, C_GO, 0);
+  let s = 0;
+  for (;;) {
+    let lo = -1, hi = -1;
+    for (let i = i0; i < i1; i++) {
+      if (a[i] === UNV && (a[i - 1] === s || a[i + 1] === s || a[i - G] === s || a[i + G] === s)) {
+        a[i] = s + 1;
+        if (lo < 0) lo = i;
+        hi = i;
+      }
+    }
+    if (hi >= 0) {
+      atomicMin(c, C_LO, (lo / G) | 0);
+      atomicMax(c, C_HI, (hi / G) | 0);
+      if (ownsGoal && a[goal] === s + 1) Atomics.store(c, C_FOUND, s + 1);
+    }
+    barrier();
+    s++;
+    if (w === 0) Atomics.store(c, C_STEP, s);
+    // FOUND はステップ s-1 の間（バリア前）に書かれるので、ここで全員が同じ判断をする
+    const f = Atomics.load(c, C_FOUND);
+    if (f && s >= f) {
+      if (w === 0) postMessage({ type: 'done', step: f, t: performance.timeOrigin + performance.now() });
+      return;
+    }
+  }
+};
+`;
+/*PURE-END*/
+
+// ===== WGSL =====
+const BFS_WGSL = /* wgsl */`
+const UNV: u32 = 0xFFFFFFFEu;
+struct Step { s: u32, _a: u32, _b: u32, _c: u32 };
+struct Params { g: u32, goal: u32, _a: u32, _b: u32 };
+@group(0) @binding(0) var<storage, read_write> dist: array<u32>;
+@group(0) @binding(1) var<uniform> st: Step;
+@group(0) @binding(2) var<storage, read_write> found: array<u32>;
+@group(0) @binding(3) var<uniform> P: Params;
+
+@compute @workgroup_size(16, 16)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let g = P.g;
+  if (id.x >= g || id.y >= g) { return; }
+  let i = id.y * g + id.x;
+  // 外周は必ず壁なので、ここを通過したマスの4近傍は範囲内
+  if (dist[i] != UNV) { return; }
+  let s = st.s;
+  if (dist[i - 1u] == s || dist[i + 1u] == s || dist[i - g] == s || dist[i + g] == s) {
+    dist[i] = s + 1u;
+    if (i == P.goal) { found[0] = s + 1u; }
+  }
+}`;
+
+const COMMON_WGSL = /* wgsl */`
+struct R {
+  g: u32, cur: u32, finished: u32, period: f32,
+  center: vec2f, canvas: vec2f,
+  scale: f32, dim: f32, time: f32, pathW: f32,
+};
+@group(0) @binding(1) var<uniform> U: R;
+`;
+
+const MAZE_WGSL = COMMON_WGSL + /* wgsl */`
+@group(0) @binding(0) var<storage, read> dist: array<u32>;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fn pal(t: f32) -> vec3f {
+  return 0.5 + 0.5 * cos(6.28318 * (vec3f(t) + vec3f(0.0, 0.33, 0.67)));
+}
+
+fn shade(q: vec2f) -> vec3f {
+  let gf = f32(U.g);
+  if (q.x < 0.0 || q.y < 0.0 || q.x >= gf || q.y >= gf) { return vec3f(0.035, 0.04, 0.05); }
+  let v = dist[u32(q.y) * U.g + u32(q.x)];
+  if (v == 0xFFFFFFFFu) { return vec3f(0.07, 0.075, 0.09) * U.dim; }
+  if (v == 0xFFFFFFFEu) { return vec3f(0.20, 0.21, 0.24) * U.dim; }
+  var c = pal(f32(v) / U.period) * 0.8 + 0.12;
+  if (v <= U.cur) {
+    let age = f32(U.cur - v);
+    c = mix(c, vec3f(1.0), exp(-age / (4.0 * max(1.0, U.scale))));
+  }
+  return c * U.dim;
+}
+
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let p = (pos.xy - U.canvas * 0.5) * U.scale + U.center;
+  let n = u32(clamp(ceil(U.scale), 1.0, 3.0));
+  var c = vec3f(0.0);
+  for (var j = 0u; j < n; j++) {
+    for (var k = 0u; k < n; k++) {
+      let o = (vec2f(f32(k), f32(j)) + 0.5) / f32(n) - 0.5;
+      c += shade(p + o * U.scale);
+    }
+  }
+  return vec4f(c / f32(n * n), 1.0);
+}`;
+
+const PATH_WGSL = COMMON_WGSL + /* wgsl */`
+@group(0) @binding(0) var<storage, read> pts: array<vec2f>;
+struct VO { @builtin(position) pos: vec4f, @location(0) t: f32 };
+
+fn toScreen(m: vec2f) -> vec2f { return (m - U.center) / U.scale + U.canvas * 0.5; }
+
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  let a = toScreen(pts[ii]);
+  let b = toScreen(pts[ii + 1u]);
+  var d = b - a;
+  let L = length(d);
+  d = select(vec2f(1.0, 0.0), d / max(L, 1e-6), L > 1e-5);
+  let nrm = vec2f(-d.y, d.x);
+  let w = U.pathW;
+  var corner = array<vec2f, 6>(vec2f(0.0, -1.0), vec2f(0.0, 1.0), vec2f(1.0, -1.0),
+                               vec2f(1.0, -1.0), vec2f(0.0, 1.0), vec2f(1.0, 1.0));
+  let c = corner[vi];
+  let s = mix(a - d * w, b + d * w, c.x) + nrm * w * c.y;
+  var o: VO;
+  o.pos = vec4f(s.x / U.canvas.x * 2.0 - 1.0, 1.0 - s.y / U.canvas.y * 2.0, 0.0, 1.0);
+  o.t = c.y;
+  return o;
+}
+
+@fragment fn fs(i: VO) -> @location(0) vec4f {
+  let r = abs(i.t);
+  let core = 1.0 - smoothstep(0.12, 0.3, r);
+  let glow = pow(1.0 - r, 2.0) * (0.6 + 0.25 * sin(U.time * 4.0));
+  return vec4f(vec3f(1.0, 0.8, 0.3) * glow + vec3f(1.0, 1.0, 0.92) * core, 1.0);
+}`;
+
+// ===== 状態 =====
+const $ = (id) => document.getElementById(id);
+const canvas = $('cv');
+const TARGET_MS = 12;       // 1フレームの計算時間予算
+const MAX_K = 4096;         // 1回の submit に積む最大ステップ数（TDR対策）
+const STEP_STRIDE = 256;    // 動的オフセットの間隔（バイト）
+const REVEAL_MS = 2500;     // 最短経路を描き切るまでの時間
+const WARM_MS = 1000;       // GPU のウォームアップ時間（ステップ数の自動調整もここで済ませる）
+const CAN_MT = typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated === true;
+const THREADS = CAN_MT ? Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 32)) : 1;
+let session = null;         // 計測1セット（複数回の試行をまとめる）
+
+let gpu = null;             // { adapter, device, ctx, format, pipelines... , maxBytes }
+let maze = null;            // generateMaze の結果（grid は初期状態のまま保持）
+let res = null;             // 迷路ごとの GPU リソース
+let run = null;             // 実行中/実行後の状態
+const view = { cx: 0, cy: 0, scale: 1 };
+const uniData = new ArrayBuffer(48);
+const uniU32 = new Uint32Array(uniData);
+const uniF32 = new Float32Array(uniData);
+const stepsData = new Uint32Array(MAX_K * STEP_STRIDE / 4);
+let fpsFrames = 0, fpsT = performance.now(), fps = 0;
+
+// 開始前パネルの下に出す。ほかのパネルを表示中ならトーストでも知らせる（エラーを見逃さないため）
+function setStatus(s) {
+  $('status').textContent = s;
+  if ($('pIdle').hidden && s) toast(s, 6000);
+}
+function fmt(n, d = 0) { return n.toLocaleString('ja-JP', { maximumFractionDigits: d, minimumFractionDigits: d }); }
+
+// ===== WebGPU 初期化 =====
+async function initGPU() {
+  if (!navigator.gpu) throw new Error('このブラウザは WebGPU に対応していません（Windows の Chrome / Edge で開いてください）');
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw new Error('GPU アダプタを取得できませんでした');
+  const L = adapter.limits;
+  const device = await adapter.requestDevice({
+    requiredLimits: {
+      maxStorageBufferBindingSize: L.maxStorageBufferBindingSize,
+      maxBufferSize: L.maxBufferSize,
+    },
+  });
+  device.lost.then((info) => setStatus('GPU デバイスを失いました: ' + info.message));
+  device.addEventListener('uncapturederror', (e) => { console.error(e.error); setStatus('GPU エラー: ' + e.error.message); });
+
+  const info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : {});
+  const name = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' / ') || '不明';
+
+  const ctx = canvas.getContext('webgpu');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+
+  const CS = GPUShaderStage.COMPUTE, VS = GPUShaderStage.VERTEX, FS = GPUShaderStage.FRAGMENT;
+  const bfsBGL = device.createBindGroupLayout({ entries: [
+    { binding: 0, visibility: CS, buffer: { type: 'storage' } },
+    { binding: 1, visibility: CS, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 } },
+    { binding: 2, visibility: CS, buffer: { type: 'storage' } },
+    { binding: 3, visibility: CS, buffer: { type: 'uniform' } },
+  ] });
+  const mazeBGL = device.createBindGroupLayout({ entries: [
+    { binding: 0, visibility: FS, buffer: { type: 'read-only-storage' } },
+    { binding: 1, visibility: VS | FS, buffer: { type: 'uniform' } },
+  ] });
+  const pathBGL = device.createBindGroupLayout({ entries: [
+    { binding: 0, visibility: VS, buffer: { type: 'read-only-storage' } },
+    { binding: 1, visibility: VS | FS, buffer: { type: 'uniform' } },
+  ] });
+
+  const bfsPipe = device.createComputePipeline({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [bfsBGL] }),
+    compute: { module: device.createShaderModule({ code: BFS_WGSL }), entryPoint: 'main' },
+  });
+  const mazeMod = device.createShaderModule({ code: MAZE_WGSL });
+  const mazePipe = device.createRenderPipeline({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [mazeBGL] }),
+    vertex: { module: mazeMod, entryPoint: 'vs' },
+    fragment: { module: mazeMod, entryPoint: 'fs', targets: [{ format }] },
+    primitive: { topology: 'triangle-list' },
+  });
+  const pathMod = device.createShaderModule({ code: PATH_WGSL });
+  const maxBlend = { srcFactor: 'one', dstFactor: 'one', operation: 'max' };
+  const pathPipe = device.createRenderPipeline({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [pathBGL] }),
+    vertex: { module: pathMod, entryPoint: 'vs' },
+    fragment: { module: pathMod, entryPoint: 'fs', targets: [{ format, blend: { color: maxBlend, alpha: maxBlend } }] },
+    primitive: { topology: 'triangle-list' },
+  });
+
+  const uniBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const maxBytes = Math.min(L.maxStorageBufferBindingSize, L.maxBufferSize);
+  // maxBytes を超える迷路サイズは renderSettings で選べなくする
+  gpu = { adapter, device, ctx, format, name, bfsBGL, mazeBGL, pathBGL, bfsPipe, mazePipe, pathPipe, uniBuf, maxBytes };
+}
+
+// ===== 迷路ごとの GPU リソース =====
+function createMazeResources(m) {
+  const { device } = gpu;
+  if (res) destroyMazeResources();
+  const U = GPUBufferUsage;
+  const bytes = m.G * m.G * 4;
+  const distBuf = device.createBuffer({ size: bytes, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+  const foundBuf = device.createBuffer({ size: 16, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+  const foundStaging = device.createBuffer({ size: 16, usage: U.MAP_READ | U.COPY_DST });
+  const stepsBuf = device.createBuffer({ size: MAX_K * STEP_STRIDE, usage: U.UNIFORM | U.COPY_DST });
+  const paramsBuf = device.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST });
+  device.queue.writeBuffer(paramsBuf, 0, new Uint32Array([m.G, m.goal, 0, 0]));
+  const bfsBG = device.createBindGroup({ layout: gpu.bfsBGL, entries: [
+    { binding: 0, resource: { buffer: distBuf } },
+    { binding: 1, resource: { buffer: stepsBuf, size: 16 } },
+    { binding: 2, resource: { buffer: foundBuf } },
+    { binding: 3, resource: { buffer: paramsBuf } },
+  ] });
+  const mazeBG = device.createBindGroup({ layout: gpu.mazeBGL, entries: [
+    { binding: 0, resource: { buffer: distBuf } },
+    { binding: 1, resource: { buffer: gpu.uniBuf } },
+  ] });
+  res = { distBuf, foundBuf, foundStaging, stepsBuf, paramsBuf, bfsBG, mazeBG, pathBuf: null, pathBG: null };
+  resetMazeResources(m);
+}
+
+function resetMazeResources(m) {
+  const q = gpu.device.queue;
+  q.writeBuffer(res.distBuf, 0, m.grid);
+  q.writeBuffer(res.foundBuf, 0, new Uint32Array(4));
+  setPath(null);
+}
+
+function destroyMazeResources() {
+  for (const k of ['distBuf', 'foundBuf', 'foundStaging', 'stepsBuf', 'paramsBuf', 'pathBuf']) res[k]?.destroy();
+  res = null;
+}
+
+function setPath(points) {
+  res.pathBuf?.destroy();
+  res.pathBuf = null; res.pathBG = null;
+  if (!points || points.length < 4) return;
+  res.pathBuf = gpu.device.createBuffer({ size: points.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  gpu.device.queue.writeBuffer(res.pathBuf, 0, points);
+  res.pathBG = gpu.device.createBindGroup({ layout: gpu.pathBGL, entries: [
+    { binding: 0, resource: { buffer: res.pathBuf } },
+    { binding: 1, resource: { buffer: gpu.uniBuf } },
+  ] });
+}
+
+// ===== 描画 =====
+function fitView() {
+  if (!maze) return;
+  view.cx = maze.G / 2; view.cy = maze.G / 2;
+  view.scale = maze.G / Math.max(1, Math.min(canvas.width, canvas.height)) * 1.03;
+}
+
+function encodeRender(enc, now) {
+  let cur = 0, dim = 1, reveal = 0;
+  if (run) {
+    cur = run.step;
+    if (run.revealStart) {
+      const t = Math.min(1, (now - run.revealStart) / REVEAL_MS);
+      dim = 1 - 0.6 * Math.min(1, t * 3);
+      reveal = t;
+    }
+  }
+  if (maze) {
+    uniU32[0] = maze.G; uniU32[1] = cur; uniU32[2] = run?.finished ? 1 : 0;
+    uniF32[3] = maze.G * 1.5;
+  }
+  uniF32[4] = view.cx; uniF32[5] = view.cy;
+  uniF32[6] = canvas.width; uniF32[7] = canvas.height;
+  uniF32[8] = view.scale; uniF32[9] = dim; uniF32[10] = now / 1000;
+  uniF32[11] = Math.max(5 * devicePixelRatio, 0.9 / view.scale);
+  gpu.device.queue.writeBuffer(gpu.uniBuf, 0, uniData);
+
+  const pass = enc.beginRenderPass({ colorAttachments: [{
+    view: gpu.ctx.getCurrentTexture().createView(),
+    loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.035, g: 0.04, b: 0.05, a: 1 },
+  }] });
+  if (res) {
+    pass.setPipeline(gpu.mazePipe);
+    pass.setBindGroup(0, res.mazeBG);
+    pass.draw(3);
+    if (res.pathBG && reveal > 0) {
+      const segs = res.pathBuf.size / 8 - 1;
+      const eased = 1 - Math.pow(1 - reveal, 2);
+      const n = Math.max(1, Math.floor(segs * eased));
+      pass.setPipeline(gpu.pathPipe);
+      pass.setBindGroup(0, res.pathBG);
+      pass.draw(6, n);
+    }
+  }
+  pass.end();
+}
+
+// ===== 実行ループ =====
+// session: 計測1セット { mode, mt, seed, repeats, times[], goalStep, K, done }
+// run:     試行1回分（GPU の場合は最初にウォームアップ試行 warm=true が入る）
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!gpu) return;
+  fpsFrames++;
+  if (now - fpsT > 500) { fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now; }
+
+  const r = run;
+  if (r && !r.finished && r.mode === 'gpu') gpuTick(r, now);
+  else if (r && !r.finished && r.mt) cpuMtTick(r, now);
+  else if (r && !r.finished) cpuTick(r, now);
+  else {
+    const enc = gpu.device.createCommandEncoder();
+    encodeRender(enc, now);
+    gpu.device.queue.submit([enc.finish()]);
+  }
+  updateStats();
+}
+
+function startAttempt(ss, warm) {
+  resetMazeResources(maze);
+  const r = {
+    ss, mode: ss.mode, mt: ss.mt, warm, step: 0, K: ss.K, lastK: 0, startT: 0,
+    inflight: false, foundPending: false, finished: false,
+    staging: null, cpuGrid: null, workers: null, ctrl: null, prevRange: null,
+  };
+  if (r.mode === 'gpu') {
+    // 前の試行の mapAsync が残っていても衝突しないよう、試行ごとに読み戻し用バッファを作る
+    r.staging = gpu.device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  } else if (r.mt) {
+    startWorkers(r);
+  } else {
+    r.cpuGrid = maze.grid.slice();
+  }
+  run = r;  // 計測中パネルの表示は updateStats が run を見て更新する
+}
+
+function gpuTick(r, now) {
+  if (r.inflight) return;  // 前のバッチが終わるまで積まない（画面は前のフレームのまま）
+  if (r.warm && r.startT && performance.now() - r.startT > WARM_MS) { endWarmup(r); return; }
+  const { device } = gpu;
+  const K = Math.max(1, Math.min(MAX_K, Math.round(r.K)));
+  for (let i = 0; i < K; i++) stepsData[i * 64] = r.step + i;
+  device.queue.writeBuffer(res.stepsBuf, 0, stepsData, 0, K * 64);
+
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginComputePass();
+  pass.setPipeline(gpu.bfsPipe);
+  const wg = Math.ceil(maze.G / 16);
+  for (let i = 0; i < K; i++) {
+    pass.setBindGroup(0, res.bfsBG, [i * STEP_STRIDE]);
+    pass.dispatchWorkgroups(wg, wg);
+  }
+  pass.end();
+  r.step += K;
+  r.lastK = K;
+
+  const doRead = !r.foundPending;
+  if (doRead) { enc.copyBufferToBuffer(res.foundBuf, 0, r.staging, 0, 16); r.foundPending = true; }
+  encodeRender(enc, now);
+  device.queue.submit([enc.finish()]);
+
+  if (!r.startT) r.startT = performance.now();
+  const t0 = performance.now();
+  r.inflight = true;
+  device.queue.onSubmittedWorkDone().then(() => {
+    if (run !== r) return;
+    const dt = Math.max(0.1, performance.now() - t0);
+    r.inflight = false;
+    // 時間予算に合わせてステップ数を調整（1回で最大2倍・半分まで）
+    const f = Math.min(2, Math.max(0.5, TARGET_MS / dt));
+    r.K = Math.max(1, Math.min(MAX_K, r.K * f));
+  });
+  if (doRead) {
+    r.staging.mapAsync(GPUMapMode.READ).then(() => {
+      const v = new Uint32Array(r.staging.getMappedRange())[0];
+      r.staging.unmap();
+      if (run !== r) return;
+      r.foundPending = false;
+      if (v && !r.finished) finishRun(r, v, performance.now());
+    }).catch(() => {});
+  }
+}
+
+function endWarmup(r) {
+  r.finished = true;
+  r.ss.K = r.K;  // 調整済みのステップ数を本番に引き継ぐ
+  startAttempt(r.ss, false);
+}
+
+// CPU 1スレッド（SharedArrayBuffer が使えないときの代替）
+function cpuTick(r, now) {
+  const a = r.cpuGrid, G = maze.G;
+  if (!r.startT) r.startT = performance.now();
+  const t0 = performance.now();
+  let lo = Infinity, hi = -1, n = 0;
+  do {
+    const [l, h] = cpuStep(a, G, r.step);
+    r.step++; n++;
+    if (h >= 0) { if (l < lo) lo = l; if (h > hi) hi = h; }
+    if (a[maze.goal] !== UNV) break;
+  } while (performance.now() - t0 < TARGET_MS);
+  r.lastK = n;
+  if (hi >= 0) {
+    const r0 = Math.floor(lo / G) * G, r1 = Math.min(G * G, (Math.floor(hi / G) + 1) * G);
+    gpu.device.queue.writeBuffer(res.distBuf, r0 * 4, a, r0, r1 - r0);
+  }
+  const enc = gpu.device.createCommandEncoder();
+  encodeRender(enc, now);
+  gpu.device.queue.submit([enc.finish()]);
+  if (a[maze.goal] !== UNV) finishRun(r, a[maze.goal], performance.now());
+}
+
+// CPU マルチスレッド：ワーカーはフレームと無関係に全力で回し、メインスレッドは表示だけ行う
+function startWorkers(r) {
+  const G = maze.G;
+  const gridSab = new SharedArrayBuffer(G * G * 4);
+  r.cpuGrid = new Uint32Array(gridSab);
+  r.cpuGrid.set(maze.grid);
+  const ctrlSab = new SharedArrayBuffer(C_LEN * 4);
+  const c = r.ctrl = new Int32Array(ctrlSab);
+  c[C_LO] = G; c[C_HI] = -1;
+  const W = Math.max(1, Math.min(THREADS, G - 2));
+  const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+  let ready = 0;
+  r.workers = [];
+  for (let w = 0; w < W; w++) {
+    const wk = new Worker(url);
+    wk.onmessage = (e) => {
+      if (run !== r) return;
+      if (e.data.type === 'ready' && ++ready === W) {
+        // スレッドの起動時間は計測に含めない
+        r.startT = performance.now();
+        Atomics.store(c, C_GO, 1);
+        Atomics.notify(c, C_GO);
+      } else if (e.data.type === 'done') {
+        finishRun(r, e.data.step, e.data.t - performance.timeOrigin);
+      }
+    };
+    wk.onerror = (e) => { console.error(e); setStatus('ワーカーでエラー: ' + e.message); };
+    wk.postMessage({ gridSab, ctrlSab, G, W, w, goal: maze.goal });
+    r.workers.push(wk);
+  }
+  URL.revokeObjectURL(url);
+  r.threads = W;
+}
+
+function stopWorkers(r) {
+  if (!r?.workers) return;
+  for (const wk of r.workers) wk.terminate();
+  r.workers = null;
+}
+
+function cpuMtTick(r, now) {
+  const c = r.ctrl, G = maze.G;
+  const step = Atomics.load(c, C_STEP);
+  r.lastK = step - r.step;
+  r.step = step;
+  // 更新された行の範囲を取り出してリセット。LO/HI の取り出しは別々なので、
+  // 1回の更新が2フレームにまたがっても漏れないよう前フレームの範囲と合わせて送る。
+  const lo = Atomics.exchange(c, C_LO, G), hi = Atomics.exchange(c, C_HI, -1);
+  let L = Math.min(lo, hi >= 0 ? hi : G), H = Math.max(hi, lo < G ? lo : -1);
+  const cur = H >= L ? [L, H] : null;
+  if (r.prevRange) {
+    if (cur) { L = Math.min(L, r.prevRange[0]); H = Math.max(H, r.prevRange[1]); }
+    else { [L, H] = r.prevRange; }
+  }
+  r.prevRange = cur;
+  if (H >= L && H >= 0) {
+    gpu.device.queue.writeBuffer(res.distBuf, L * G * 4, r.cpuGrid, L * G, (H - L + 1) * G);
+  }
+  const enc = gpu.device.createCommandEncoder();
+  encodeRender(enc, now);
+  gpu.device.queue.submit([enc.finish()]);
+}
+
+async function finishRun(r, goalStep, t) {
+  if (r.finished) return;
+  r.finished = true;
+  stopWorkers(r);
+  r.staging = null;
+  const ss = r.ss;
+  if (r.warm) { endWarmup(r); return; }
+
+  r.step = Math.max(r.step, goalStep);
+  r.goalStep = goalStep;
+  r.elapsed = (t - r.startT) / 1000;
+  ss.times.push(r.elapsed);
+  ss.goalStep = goalStep;
+  if (r.mode === 'cpu') gpu.device.queue.writeBuffer(res.distBuf, 0, r.cpuGrid);  // 最終状態を表示に反映
+
+  if (ss.times.length < ss.repeats) {
+    toast(`${ss.times.length} 回目: ${fmt(r.elapsed, 2)} 秒`, 1500);
+    setTimeout(() => { if (session === ss && run === r) startAttempt(ss, false); }, 500);
+    return;
+  }
+
+  ss.done = true;
+  onSessionDone(ss);
+  toast('最短経路を復元中…');
+
+  let dist;
+  if (r.mode === 'cpu') {
+    dist = r.cpuGrid;
+  } else {
+    const { device } = gpu;
+    const bytes = maze.G * maze.G * 4;
+    const rb = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = device.createCommandEncoder();
+    enc.copyBufferToBuffer(res.distBuf, 0, rb, 0, bytes);
+    device.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ);
+    dist = new Uint32Array(rb.getMappedRange().slice(0));
+    rb.unmap(); rb.destroy();
+  }
+  if (run !== r) return;
+  try {
+    setPath(tracePath(dist, maze.G, maze.start, maze.goal));
+    r.revealStart = performance.now();
+    toast('');
+  } catch (e) {
+    console.error(e);
+    toast('経路の復元に失敗しました: ' + e.message, 5000);
+  }
+}
+
+// ===== 結果と記録 =====
+const HIST_KEY = 'mazebench.history.v1';
+const SETTINGS_KEY = 'mazebench.settings.v1';
+
+function threadLabel(mode, threads) {
+  return mode === 'gpu' ? 'GPU' : `CPU（${threads} スレッド）`;
+}
+function deviceLabel(ss) {
+  return ss.mode === 'gpu' ? 'GPU: ' + gpu.name : threadLabel('cpu', ss.threads);
+}
+
+function summarize(ss) {
+  const n = ss.times.length;
+  const avg = ss.times.reduce((a, b) => a + b, 0) / n;
+  const best = Math.min(...ss.times);
+  const rate = ss.goalStep / avg;
+  return { n, avg, best, rate, cells: rate * maze.G * maze.G };
+}
+
+function resultText(ss) {
+  const s = summarize(ss);
+  const lines = [
+    '迷路BFSベンチマーク',
+    `デバイス: ${deviceLabel(ss)}`,
+    `迷路: ${maze.N}×${maze.N}（${maze.G}×${maze.G} マス）/ シード ${ss.seed}`,
+    `最短距離: ${ss.goalStep} マス`,
+    s.n > 1 ? `結果: 平均 ${s.avg.toFixed(3)} 秒（最速 ${s.best.toFixed(3)} 秒 / ${s.n} 回）` : `結果: ${s.avg.toFixed(3)} 秒`,
+  ];
+  if (s.n > 1) lines.push('各回: ' + ss.times.map((t) => t.toFixed(3)).join(' / '));
+  lines.push(`${Math.round(s.rate)} ステップ/秒 / ${(s.cells / 1e9).toFixed(2)} Gセル更新/秒`);
+  lines.push(`ブラウザ: ${navigator.userAgent}`);
+  return lines.join('\n');
+}
+
+function loadHist() {
+  try { const h = JSON.parse(localStorage.getItem(HIST_KEY)); return Array.isArray(h) ? h : []; } catch { return []; }
+}
+function saveHist(h) {
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 100))); } catch { /* 保存できなくても計測は続ける */ }
+}
+
+function onSessionDone(ss) {
+  const s = summarize(ss);
+  const entry = {
+    at: Date.now(), mode: ss.mode, threads: ss.threads, gpuName: ss.mode === 'gpu' ? gpu.name : '',
+    N: maze.N, seed: ss.seed, avg: s.avg, best: s.best, times: ss.times, goalStep: ss.goalStep,
+  };
+  ss.entryAt = entry.at;
+  saveHist([entry, ...loadHist()]);
+
+  $('resHead').textContent = s.n > 1 ? `ゴール到達 · ${s.n} 回の平均` : 'ゴール到達';
+  $('resTime').textContent = fmt(s.avg, 2);
+  $('resSub').textContent =
+    (s.n > 1 ? `最速 ${fmt(s.best, 2)} 秒（各回 ${ss.times.map((t) => fmt(t, 2)).join(' / ')}）\n` : '') +
+    `${fmt(s.rate)} ステップ/秒 · ${fmt(s.cells / 1e9, 1)} Gセル更新/秒 · 最短距離 ${fmt(ss.goalStep)} マス`;
+  $('resSub').style.whiteSpace = 'pre-line';
+  $('resDev').textContent = `${deviceLabel(ss)} · ${maze.N}² · シード ${ss.seed}`;
+  renderCompare(maze.N, ss.seed);
+  renderHistory(ss.entryAt);
+  showPane('result');
+  $('copy').focus();
+}
+
+function renderCompare(N, seed) {
+  const h = loadHist().filter((e) => e.N === N && e.seed === seed);
+  const g = h.find((e) => e.mode === 'gpu'), c = h.find((e) => e.mode === 'cpu');
+  const el = $('cmp');
+  el.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'kv';
+  const title = document.createElement('span');
+  title.style.cssText = 'font-size: 14px; font-weight: 600; color: var(--text)';
+  title.textContent = `GPU と CPU の比較（${N}²）`;
+  head.append(title);
+  el.append(head);
+  if (g && c) {
+    const ratio = c.avg / g.avg;
+    const v = document.createElement('b');
+    v.style.cssText = 'font-family: inherit; color: var(--accent); font-size: 14px';
+    v.textContent = ratio >= 1 ? `GPU が ${fmt(ratio, ratio < 10 ? 1 : 0)} 倍速い` : `CPU が ${fmt(1 / ratio, 1)} 倍速い`;
+    head.append(v);
+    const max = Math.max(g.avg, c.avg);
+    for (const [e, cls] of [[g, 'gpu'], [c, 'cpu']]) {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display: flex; flex-direction: column; gap: 6px';
+      const kv = document.createElement('div');
+      kv.className = 'kv';
+      kv.style.color = 'var(--text)';
+      const a = document.createElement('span'); a.textContent = threadLabel(e.mode, e.threads);
+      const b = document.createElement('span'); b.className = 'mono'; b.textContent = fmt(e.avg, 2) + ' 秒';
+      kv.append(a, b);
+      const bar = document.createElement('div'); bar.className = 'bar';
+      const fill = document.createElement('div'); fill.className = cls; fill.style.width = (e.avg / max * 100) + '%';
+      bar.append(fill);
+      wrap.append(kv, bar);
+      el.append(wrap);
+    }
+    const n = document.createElement('div');
+    n.className = 'note';
+    n.textContent = '同じ迷路・同じシードの最新の記録どうしを比べています。';
+    el.append(n);
+  } else {
+    const other = g ? 'cpu' : 'gpu';
+    const n = document.createElement('div');
+    n.className = 'note';
+    n.textContent = `同じ迷路を${other === 'cpu' ? ' CPU ' : ' GPU '}でも測ると、ここで比較できます。` +
+      (other === 'cpu' && N >= 2048 ? '（CPU ではこの大きさだと時間がかかります）' : '');
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = other === 'cpu' ? 'CPU でも測る' : 'GPU でも測る';
+    btn.addEventListener('click', () => { settings.mode = other; saveSettings(); renderSettings(); onStart(); });
+    el.append(n, btn);
+  }
+}
+
+function renderHistory(highlightAt) {
+  const body = $('histBody');
+  body.replaceChildren();
+  const h = loadHist().slice(0, 8);
+  if (!h.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4; td.className = 'note'; td.textContent = 'まだ記録がありません。計測すると、ここに残ります。';
+    tr.append(td); body.append(tr);
+    return;
+  }
+  for (const e of h) {
+    const tr = document.createElement('tr');
+    const d = new Date(e.at);
+    const cells = [
+      `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+      threadLabel(e.mode, e.threads),
+      `${e.N}²`,
+      `${fmt(e.avg, 2)} 秒`,
+    ];
+    cells.forEach((text, i) => {
+      const td = document.createElement('td');
+      td.textContent = text;
+      if (i === 0) td.style.color = 'var(--muted)';
+      if (i === 1 && e.gpuName) td.title = e.gpuName;
+      if (i === 2) td.className = 'mono';
+      if (i === 3) td.className = 't' + (e.at === highlightAt ? ' best' : '');
+      tr.append(td);
+    });
+    body.append(tr);
+  }
+}
+
+function historyText() {
+  return ['日時\tデバイス\t迷路\tシード\t平均(秒)\t最速(秒)\t回数'].concat(loadHist().map((e) =>
+    [new Date(e.at).toLocaleString('ja-JP'), e.mode === 'gpu' ? 'GPU ' + e.gpuName : threadLabel('cpu', e.threads),
+      `${e.N}x${e.N}`, e.seed, e.avg.toFixed(3), e.best.toFixed(3), e.times.length].join('\t'))).join('\n');
+}
+
+async function copyText(btn, text, label) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'コピーしました'; }
+  catch { btn.textContent = 'コピーできませんでした'; }
+  setTimeout(() => { btn.textContent = label; }, 1500);
+}
+
+// ===== 画面の状態 =====
+function showPane(name) {
+  $('pIdle').hidden = name !== 'idle';
+  $('pRun').hidden = name !== 'run';
+  $('pResult').hidden = name !== 'result';
+  $('histBlock').hidden = name === 'run';
+}
+
+let toastTimer = 0;
+function toast(msg, ms = 0) {
+  const el = $('toast');
+  clearTimeout(toastTimer);
+  el.textContent = msg;
+  el.hidden = !msg;
+  if (msg && ms) toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+// 計測中パネル：DOM 更新は 10 回/秒、ステップ/秒の推移は 4 回/秒でサンプリング
+const live = { r: null, lastUi: 0, sampleT: 0, sampleStep: 0, rate: 0, spark: [] };
+function updateStats() {
+  const r = run;
+  if (!r || $('pRun').hidden) return;
+  const now = performance.now();
+  if (live.r !== r) { live.r = r; live.sampleT = 0; live.rate = 0; if (!r.warm) live.spark = []; }
+  if (r.startT) {
+    if (!live.sampleT) { live.sampleT = now; live.sampleStep = r.step; }
+    else if (now - live.sampleT >= 250) {
+      live.rate = (r.step - live.sampleStep) / ((now - live.sampleT) / 1000);
+      live.sampleT = now; live.sampleStep = r.step;
+      if (!r.warm) { live.spark.push(live.rate); if (live.spark.length > 80) live.spark.shift(); }
+    }
+  }
+  if (now - live.lastUi < 100) return;
+  live.lastUi = now;
+
+  const ss = r.ss;
+  $('rState').textContent = r.warm ? 'ウォームアップ中' : '計測中';
+  $('rRound').textContent = r.warm ? '準備' : `${Math.min(ss.times.length + 1, ss.repeats)} / ${ss.repeats} 回目`;
+  const t = r.finished ? (r.elapsed ?? 0) : r.startT ? (now - r.startT) / 1000 : 0;
+  $('rTime').textContent = fmt(r.warm ? 0 : t, 2);
+  const goal = maze.goalDist || 1;
+  const step = Math.min(r.step, goal);
+  const pct = Math.min(1, step / goal);
+  $('rPct').textContent = Math.floor(pct * 100) + '%';
+  $('rBar').style.width = (pct * 100) + '%';
+  const remain = live.rate > 0 ? (goal - step) / live.rate : 0;
+  $('rSteps').textContent = `${fmt(step)} / ${fmt(goal)} ステップ` + (remain > 0 && !r.warm ? ` · 残り約 ${fmt(remain, remain < 10 ? 1 : 0)} 秒` : '');
+  $('rRate').textContent = live.rate > 0 ? fmt(live.rate) : '-';
+  $('rSpf').textContent = fmt(r.lastK || 0);
+  $('rFps').textContent = fmt(fps, 0);
+  const sp = live.spark, max = Math.max(1, ...sp);
+  $('spark').setAttribute('points', sp.map((v, i) =>
+    `${(sp.length < 2 ? 0 : i / (sp.length - 1)) * 320},${(56 - v / max * 50).toFixed(1)}`).join(' '));
+}
+
+// ===== 設定 =====
+const PRESETS = [
+  { N: 512, name: 'お試し', hint: '数秒で終わる。CPU向き' },
+  { N: 1024, name: 'クイック', hint: '動作確認やCPUとの比較に' },
+  { N: 2048, name: '標準', hint: 'PC同士を比べるならこれ' },
+  { N: 4096, name: 'ヘビー', hint: 'ハイエンドGPU向け' },
+];
+const settings = { N: 2048, mode: 'gpu', repeats: 1, seed: 1 };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch { /* 既定値のまま */ }
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* 無視 */ } }
+const fitsMemory = (N) => !gpu || (2 * N + 1) ** 2 * 4 <= gpu.maxBytes;
+
+function buildSettingsUI() {
+  for (const p of PRESETS) {
+    const b = document.createElement('button');
+    b.className = 'preset';
+    b.dataset.n = p.N;
+    b.innerHTML = '<b></b><span class="mono"></span><span class="hint"></span>';
+    b.children[0].textContent = p.name;
+    b.children[1].textContent = `${p.N} × ${p.N}`;
+    b.children[2].textContent = p.hint;
+    b.addEventListener('click', () => { settings.N = p.N; saveSettings(); renderSettings(); prepareMaze(); });
+    $('presets').append(b);
+  }
+  const seg = (host, items, key) => {
+    for (const [value, label] of items) {
+      const b = document.createElement('button');
+      b.dataset.v = value;
+      b.textContent = label;
+      b.addEventListener('click', () => { settings[key] = value; saveSettings(); renderSettings(); });
+      host.append(b);
+    }
+  };
+  seg($('segMode'), [['gpu', 'GPU'], ['cpu', threadLabel('cpu', THREADS)]], 'mode');
+  seg($('segRep'), [[1, '1 回'], [3, '3 回平均'], [5, '5 回平均']], 'repeats');
+  $('seed').value = settings.seed;
+  $('seed').addEventListener('change', () => {
+    settings.seed = Math.max(0, Math.floor(Number($('seed').value) || 0));
+    $('seed').value = settings.seed;
+    saveSettings(); prepareMaze();
+  });
+}
+
+function renderSettings() {
+  if (!fitsMemory(settings.N)) {
+    const ok = PRESETS.filter((p) => fitsMemory(p.N));
+    if (ok.length) settings.N = ok[ok.length - 1].N;
+  }
+  for (const b of $('presets').children) {
+    const n = Number(b.dataset.n);
+    b.setAttribute('aria-pressed', String(n === settings.N));
+    b.disabled = !fitsMemory(n);
+    if (b.disabled) b.children[2].textContent = 'このGPUではメモリが足りません';
+  }
+  for (const b of $('segMode').children) b.setAttribute('aria-pressed', String(b.dataset.v === settings.mode));
+  for (const b of $('segRep').children) b.setAttribute('aria-pressed', String(Number(b.dataset.v) === settings.repeats));
+  const note = $('modeNote');
+  let text, warn = false;
+  if (settings.mode === 'gpu') {
+    text = 'WebGPU の compute shader で解きます。計測の前に 1 秒のウォームアップがあります。';
+  } else {
+    text = CAN_MT ? `${THREADS} スレッドで並列に解きます。` : '1 スレッドで動きます。serve.py で開くと並列化されます。';
+    warn = !CAN_MT;
+    if (settings.N >= 2048) { text += 'この大きさだと数分かかることがあります（1024 以下がおすすめ）。'; warn = true; }
+  }
+  note.textContent = text;
+  note.classList.toggle('warn', warn);
+}
+
+// ===== 操作 =====
+let prepToken = 0;
+async function prepareMaze() {
+  const N = settings.N, seed = settings.seed;
+  if (maze && maze.N === N && maze.seed === seed) return seed;
+  const token = ++prepToken;
+  abortSession();
+  $('start').disabled = true;
+  toast(`迷路を生成中…（${N} × ${N}）`);
+  await new Promise((r) => setTimeout(r, 30));
+  if (token !== prepToken) return seed;
+  const t0 = performance.now();
+  const m = generateMaze(N, seed);
+  m.seed = seed;
+  m.goalDist = goalDistance(m);  // 進み具合の表示用（計測には含めない）
+  if (res) destroyMazeResources();
+  maze = m;
+  createMazeResources(maze);
+  fitView();
+  showPane('idle');
+  $('start').disabled = false;
+  toast(`迷路を生成しました（${fmt((performance.now() - t0) / 1000, 2)} 秒・計測には含みません）`, 3000);
+  return seed;
+}
+
+function abortSession() {
+  stopWorkers(run);
+  run = null;
+  session = null;
+}
+
+async function onStart() {
+  if (!gpu) return;
+  if (session && !session.done) return;
+  $('start').disabled = true;
+  try {
+    const seed = await prepareMaze();
+    const mode = settings.mode;
+    const mt = mode === 'cpu' && CAN_MT;
+    session = {
+      mode, mt, seed, repeats: settings.repeats, times: [], goalStep: 0, K: 1, done: false,
+      threads: mt ? Math.max(1, Math.min(THREADS, maze.G - 2)) : 1,
+    };
+    const sum = $('rSummary');
+    sum.replaceChildren();
+    for (const text of [threadLabel(mode, session.threads), `${maze.N} × ${maze.N}`, `シード ${seed}`,
+      session.repeats > 1 ? `${session.repeats} 回平均` : '1 回']) {
+      const s = document.createElement('span'); s.textContent = text; sum.append(s);
+    }
+    live.spark = [];
+    showPane('run');
+    $('abort').focus();
+    startAttempt(session, mode === 'gpu');
+  } catch (e) {
+    console.error(e);
+    setStatus('エラー: ' + e.message);
+  } finally {
+    $('start').disabled = false;
+  }
+}
+
+function onAbort() {
+  if (!session || session.done) return;
+  abortSession();
+  showPane('idle');
+  setStatus('中止しました。');
+  $('start').focus();
+}
+
+function zoomBy(f) {
+  if (!maze) return;
+  view.scale = Math.min(maze.G, Math.max(1 / 64, view.scale * f));
+}
+
+function setupInput() {
+  let drag = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    drag = { x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('drag');
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dpr = devicePixelRatio;
+    view.cx -= (e.clientX - drag.x) * dpr * view.scale;
+    view.cy -= (e.clientY - drag.y) * dpr * view.scale;
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  const end = () => { drag = null; canvas.classList.remove('drag'); };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const dpr = devicePixelRatio;
+    const px = (e.clientX - rect.left) * dpr - canvas.width / 2;
+    const py = (e.clientY - rect.top) * dpr - canvas.height / 2;
+    const mx = px * view.scale + view.cx, my = py * view.scale + view.cy;
+    const ns = Math.min(maze ? maze.G : 1e4, Math.max(1 / 64, view.scale * Math.exp(e.deltaY * 0.0015)));
+    view.scale = ns;
+    view.cx = mx - px * ns; view.cy = my - py * ns;
+  }, { passive: false });
+
+  new ResizeObserver(() => {
+    const dpr = devicePixelRatio;
+    const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    const first = canvas.width === 300 && canvas.height === 150;
+    canvas.width = w; canvas.height = h;
+    if (first) fitView();
+  }).observe(canvas);
+
+  $('start').addEventListener('click', onStart);
+  $('abort').addEventListener('click', onAbort);
+  $('again').addEventListener('click', onStart);
+  $('back').addEventListener('click', () => { showPane('idle'); $('start').focus(); });
+  $('copy').addEventListener('click', () => { if (session?.done) copyText($('copy'), resultText(session), '結果をコピー'); });
+  $('histCopy').addEventListener('click', () => copyText($('histCopy'), historyText(), 'すべてコピー'));
+  $('histClear').addEventListener('click', () => {
+    if (!confirm('このPCの記録をすべて消去しますか？元に戻せません。')) return;
+    saveHist([]); renderHistory(); if (session?.done) renderCompare(maze.N, session.seed);
+  });
+  $('fit').addEventListener('click', fitView);
+  $('zIn').addEventListener('click', () => zoomBy(1 / 1.5));
+  $('zOut').addEventListener('click', () => zoomBy(1.5));
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') onAbort(); });
+}
+
+(async function main() {
+  setupInput();
+  buildSettingsUI();
+  renderSettings();
+  renderHistory();
+  try {
+    await initGPU();
+    $('gpuDot').className = 'dot ok';
+    $('gpuName').textContent = 'WebGPU 利用可 · ' + gpu.name;
+    renderSettings();
+    await prepareMaze();
+  } catch (e) {
+    console.error(e);
+    $('gpuDot').className = 'dot ng';
+    $('gpuName').textContent = 'WebGPU を利用できません';
+    setStatus('エラー: ' + e.message);
+    $('start').disabled = true;
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
